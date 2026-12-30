@@ -33,25 +33,79 @@ def load_data():
 df = load_data()
 
 # ---------------- CUSTOM CSS ----------------
+
+# ---------------- CUSTOM CSS ----------------
 st.markdown("""
 <style>
-    .main-title {
-        font-size: 34px;
-        font-weight: 700;
-        color: #2563EB;
-    }
-    .subtitle {
-        color: #64748b;
-        font-size: 16px;
-    }
-    div[data-testid="stMetric"] {
-        background-color: #f1f5f9;
-        padding: 16px;
-        border-radius: 12px;
-        border: 1px solid #e2e8f0;
-    }
+
+/* Main background */
+.stApp {
+    background-color: #F7F9FC;
+}
+
+/* Main heading */
+.main-title {
+    font-size: 36px;
+    font-weight: 800;
+    color: #173B70;
+    margin-bottom: 5px;
+}
+
+/* Subtitle */
+.subtitle {
+    color: #64748b;
+    font-size: 16px;
+}
+
+/* Sidebar */
+section[data-testid="stSidebar"] {
+    background-color: #102A43;
+}
+
+section[data-testid="stSidebar"] * {
+    color: white;
+}
+
+/* Metric cards */
+div[data-testid="stMetric"] {
+    background-color: white;
+    padding: 20px;
+    border-radius: 14px;
+    border: 1px solid #E2E8F0;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.04);
+}
+
+/* Metric values */
+div[data-testid="stMetricValue"] {
+    color: #173B70;
+    font-weight: 750;
+}
+
+/* Section headings */
+h1, h2, h3 {
+    color: #173B70;
+}
+
+/* Buttons */
+.stButton button,
+.stFormSubmitButton button {
+    background-color: #2563EB;
+    color: white;
+    border-radius: 9px;
+    border: none;
+    font-weight: 600;
+}
+
+/* Chart containers */
+div[data-testid="stPlotlyChart"] {
+    background-color: white;
+    padding: 10px;
+    border-radius: 12px;
+}
+
 </style>
 """, unsafe_allow_html=True)
+
 
 # ---------------- SIDEBAR ----------------
 st.sidebar.title("📊 Churn Analytics")
@@ -93,6 +147,32 @@ if page == "Overview":
     c2.metric("Churned Customers", f"{churned:,}")
     c3.metric("Churn Rate", f"{churn_rate:.2f}%")
     c4.metric("Avg. Monthly Charges", f"${avg_monthly:.2f}")
+
+    # Revenue at Risk
+    revenue_at_risk = df.loc[
+        df["Churn"] == "Yes", "MonthlyCharges"
+    ].sum()
+
+    st.divider()
+    st.subheader("💰 Business Revenue Insights")
+
+    r1, r2 = st.columns(2)
+
+    r1.metric(
+        "Monthly Revenue at Risk",
+        f"${revenue_at_risk:,.2f}"
+    )
+
+    r2.metric(
+        "Average Customer Tenure",
+        f"{avg_tenure:.1f} months"
+    )
+
+    st.caption(
+        "Revenue at Risk represents the combined monthly charges "
+        "of customers who have churned in the dataset. "
+        "It is an estimate, not guaranteed future revenue loss."
+    )
 
     st.divider()
 
@@ -338,6 +418,27 @@ elif page == "Customer Insights":
         .reset_index(name="Churn Rate")
     )
 
+    # Churn by Payment Method
+    st.subheader("Churn Rate by Payment Method")
+
+    payment_insights = (
+        df.groupby("PaymentMethod")["Churn"]
+        .apply(lambda x: (x == "Yes").mean() * 100)
+        .reset_index(name="Churn Rate")
+        .sort_values("Churn Rate", ascending=False)
+    )
+
+    fig_payment = px.bar(
+        payment_insights,
+        x="PaymentMethod",
+        y="Churn Rate",
+        text_auto=".1f",
+        title="Which Payment Method Has Higher Churn?"
+    )
+
+    st.plotly_chart(fig_payment, width="stretch")
+
+
     st.subheader("Churn Rate by Contract")
 
     fig = px.bar(
@@ -376,6 +477,37 @@ elif page == "Customer Insights":
     st.plotly_chart(fig2, use_container_width=True)
 
     # Monthly charges insights
+    
+        # Churn Heatmap: Contract vs Tenure
+    st.subheader("Customer Churn Risk: Contract vs Tenure")
+
+    heatmap_data = df_insights.copy()
+    heatmap_data["ChurnFlag"] = (
+        heatmap_data["Churn"] == "Yes"
+    ).astype(int)
+
+    heatmap_table = heatmap_data.pivot_table(
+        index="Tenure Group",
+        columns="Contract",
+        values="ChurnFlag",
+        aggfunc="mean"
+    ) * 100
+
+    fig_heatmap = px.imshow(
+        heatmap_table,
+        text_auto=".1f",
+        aspect="auto",
+        color_continuous_scale="Blues",
+        labels={
+            "x": "Contract Type",
+            "y": "Customer Tenure",
+            "color": "Churn Rate (%)"
+        },
+        title="Churn Rate Across Contract and Tenure Groups"
+    )
+
+    st.plotly_chart(fig_heatmap, width="stretch")
+
     st.subheader("Monthly Charges by Churn Status")
 
     fig3 = px.histogram(
@@ -386,7 +518,8 @@ elif page == "Customer Insights":
         opacity=0.65,
         title="Monthly Charges Distribution"
     )
-    st.plotly_chart(fig3, use_container_width=True)
+
+    st.plotly_chart(fig3, width="stretch")
 
     st.subheader("Business Findings")
 
@@ -396,6 +529,5 @@ elif page == "Customer Insights":
     - Monthly charges can be explored as a factor associated with churn.
     - Businesses can use these insights to design customer retention strategies.
     """)
-
 st.divider()
 st.caption("Customer Churn Analytics & Prediction | Built with Python, Scikit-learn and Streamlit")
