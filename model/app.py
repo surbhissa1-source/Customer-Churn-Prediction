@@ -2,120 +2,400 @@
 import streamlit as st
 import pandas as pd
 import joblib
+import plotly.express as px
+from pathlib import Path
 
-# Load trained model and feature columns
-model = joblib.load("improved_churn_model.pkl")
-feature_columns = joblib.load("feature_columns.pkl")
+# ---------------- PAGE CONFIG ----------------
+st.set_page_config(
+    page_title="Customer Churn Analytics",
+    page_icon="📊",
+    layout="wide"
+)
 
-st.set_page_config(page_title="Customer Churn Prediction")
+# ---------------- FILE PATHS ----------------
+BASE_DIR = Path(__file__).resolve().parent.parent
 
-st.title("Customer Churn Prediction")
-st.write("Predict whether a telecom customer is likely to leave.")
+model = joblib.load(BASE_DIR / "improved_churn_model.pkl")
+feature_columns = joblib.load(BASE_DIR / "feature_columns.pkl")
 
-st.subheader("Enter Customer Details")
+DATA_PATH = BASE_DIR / "data" / "Telco-Customer-Churn.csv"
 
-with st.form("customer_form"):
+# ---------------- LOAD DATA ----------------
+@st.cache_data
+def load_data():
+    data = pd.read_csv(DATA_PATH)
+    data["TotalCharges"] = pd.to_numeric(
+        data["TotalCharges"], errors="coerce"
+    )
+    data = data.dropna(subset=["TotalCharges"])
+    return data
 
-    gender = st.selectbox("Gender", ["Female", "Male"])
-    senior = st.selectbox("Senior Citizen", [0, 1])
-    partner = st.selectbox("Partner", ["Yes", "No"])
-    dependents = st.selectbox("Dependents", ["Yes", "No"])
+df = load_data()
 
-    tenure = st.slider("Tenure (Months)", 0, 72, 12)
+# ---------------- CUSTOM CSS ----------------
+st.markdown("""
+<style>
+    .main-title {
+        font-size: 34px;
+        font-weight: 700;
+        color: #2563EB;
+    }
+    .subtitle {
+        color: #64748b;
+        font-size: 16px;
+    }
+    div[data-testid="stMetric"] {
+        background-color: #f1f5f9;
+        padding: 16px;
+        border-radius: 12px;
+        border: 1px solid #e2e8f0;
+    }
+</style>
+""", unsafe_allow_html=True)
 
-    phone = st.selectbox("Phone Service", ["Yes", "No"])
-    multiple = st.selectbox(
-        "Multiple Lines", ["No", "Yes", "No phone service"]
+# ---------------- SIDEBAR ----------------
+st.sidebar.title("📊 Churn Analytics")
+st.sidebar.write("Telecom Customer Dashboard")
+
+page = st.sidebar.radio(
+    "Navigation",
+    ["Overview", "Churn Prediction", "Customer Insights"]
+)
+
+st.sidebar.divider()
+st.sidebar.caption("Machine Learning Project | Python + Streamlit")
+
+# =====================================================
+# PAGE 1: OVERVIEW
+# =====================================================
+if page == "Overview":
+
+    st.markdown(
+        '<p class="main-title">Customer Churn Dashboard</p>',
+        unsafe_allow_html=True
+    )
+    st.markdown(
+        '<p class="subtitle">Understand customer behaviour and churn patterns.</p>',
+        unsafe_allow_html=True
     )
 
-    internet = st.selectbox(
-        "Internet Service", ["DSL", "Fiber optic", "No"]
+    total_customers = len(df)
+    churned = (df["Churn"] == "Yes").sum()
+    stayed = (df["Churn"] == "No").sum()
+    churn_rate = churned / total_customers * 100
+    avg_monthly = df["MonthlyCharges"].mean()
+    avg_tenure = df["tenure"].mean()
+
+    # KPI CARDS
+    c1, c2, c3, c4 = st.columns(4)
+
+    c1.metric("Total Customers", f"{total_customers:,}")
+    c2.metric("Churned Customers", f"{churned:,}")
+    c3.metric("Churn Rate", f"{churn_rate:.2f}%")
+    c4.metric("Avg. Monthly Charges", f"${avg_monthly:.2f}")
+
+    st.divider()
+
+    # CHARTS
+    left, right = st.columns(2)
+
+    with left:
+        st.subheader("Customer Churn Distribution")
+
+        churn_data = df["Churn"].value_counts().reset_index()
+        churn_data.columns = ["Churn Status", "Customers"]
+
+        fig = px.pie(
+            churn_data,
+            names="Churn Status",
+            values="Customers",
+            hole=0.55,
+            title="Churn vs Stayed Customers"
+        )
+        st.plotly_chart(fig, use_container_width=True)
+
+    with right:
+        st.subheader("Churn by Contract Type")
+
+        contract_data = (
+            df.groupby(["Contract", "Churn"])
+            .size()
+            .reset_index(name="Customers")
+        )
+
+        fig2 = px.bar(
+            contract_data,
+            x="Contract",
+            y="Customers",
+            color="Churn",
+            barmode="group",
+            title="Customer Churn by Contract"
+        )
+        st.plotly_chart(fig2, use_container_width=True)
+
+    st.divider()
+
+    left2, right2 = st.columns(2)
+
+    with left2:
+        st.subheader("Churn by Internet Service")
+
+        internet_data = (
+            df.groupby(["InternetService", "Churn"])
+            .size()
+            .reset_index(name="Customers")
+        )
+
+        fig3 = px.bar(
+            internet_data,
+            x="InternetService",
+            y="Customers",
+            color="Churn",
+            barmode="group",
+            title="Internet Service vs Churn"
+        )
+        st.plotly_chart(fig3, use_container_width=True)
+
+    with right2:
+        st.subheader("Monthly Charges Distribution")
+
+        fig4 = px.box(
+            df,
+            x="Churn",
+            y="MonthlyCharges",
+            color="Churn",
+            title="Monthly Charges: Churn vs Stayed"
+        )
+        st.plotly_chart(fig4, use_container_width=True)
+
+    st.info(
+        f"Average customer tenure is {avg_tenure:.1f} months. "
+        "Use the Customer Insights page to explore churn patterns."
     )
 
-    security = st.selectbox(
-        "Online Security", ["Yes", "No", "No internet service"]
+# =====================================================
+# PAGE 2: CHURN PREDICTION
+# =====================================================
+elif page == "Churn Prediction":
+
+    st.title("🔮 Customer Churn Prediction")
+    st.write("Enter customer information to predict churn.")
+
+    with st.form("customer_form"):
+
+        st.subheader("Personal Information")
+        a, b, c, d = st.columns(4)
+
+        with a:
+            gender = st.selectbox("Gender", ["Female", "Male"])
+        with b:
+            senior = st.selectbox("Senior Citizen", [0, 1])
+        with c:
+            partner = st.selectbox("Partner", ["Yes", "No"])
+        with d:
+            dependents = st.selectbox("Dependents", ["Yes", "No"])
+
+        st.subheader("Services and Tenure")
+        a, b, c = st.columns(3)
+
+        with a:
+            tenure = st.slider("Tenure (Months)", 0, 72, 12)
+            phone = st.selectbox("Phone Service", ["Yes", "No"])
+            multiple = st.selectbox(
+                "Multiple Lines", ["No", "Yes", "No phone service"]
+            )
+
+        with b:
+            internet = st.selectbox(
+                "Internet Service", ["DSL", "Fiber optic", "No"]
+            )
+            security = st.selectbox(
+                "Online Security", ["Yes", "No", "No internet service"]
+            )
+            backup = st.selectbox(
+                "Online Backup", ["Yes", "No", "No internet service"]
+            )
+
+        with c:
+            protection = st.selectbox(
+                "Device Protection", ["Yes", "No", "No internet service"]
+            )
+            support = st.selectbox(
+                "Tech Support", ["Yes", "No", "No internet service"]
+            )
+            tv = st.selectbox(
+                "Streaming TV", ["Yes", "No", "No internet service"]
+            )
+            movies = st.selectbox(
+                "Streaming Movies", ["Yes", "No", "No internet service"]
+            )
+
+        st.subheader("Billing Information")
+        a, b = st.columns(2)
+
+        with a:
+            contract = st.selectbox(
+                "Contract",
+                ["Month-to-month", "One year", "Two year"]
+            )
+            paperless = st.selectbox("Paperless Billing", ["Yes", "No"])
+
+        with b:
+            payment = st.selectbox(
+                "Payment Method",
+                [
+                    "Electronic check",
+                    "Mailed check",
+                    "Bank transfer (automatic)",
+                    "Credit card (automatic)"
+                ]
+            )
+            monthly = st.number_input(
+                "Monthly Charges", min_value=0.0, value=70.0
+            )
+            total = st.number_input(
+                "Total Charges", min_value=0.0, value=840.0
+            )
+
+        submitted = st.form_submit_button(
+            "Predict Churn", use_container_width=True
+        )
+
+    if submitted:
+
+        customer = pd.DataFrame([{
+            "gender": gender,
+            "SeniorCitizen": senior,
+            "Partner": partner,
+            "Dependents": dependents,
+            "tenure": tenure,
+            "PhoneService": phone,
+            "MultipleLines": multiple,
+            "InternetService": internet,
+            "OnlineSecurity": security,
+            "OnlineBackup": backup,
+            "DeviceProtection": protection,
+            "TechSupport": support,
+            "StreamingTV": tv,
+            "StreamingMovies": movies,
+            "Contract": contract,
+            "PaperlessBilling": paperless,
+            "PaymentMethod": payment,
+            "MonthlyCharges": monthly,
+            "TotalCharges": total
+        }])
+
+        customer_encoded = pd.get_dummies(
+            customer, drop_first=True, dtype=int
+        )
+
+        customer_encoded = customer_encoded.reindex(
+            columns=feature_columns, fill_value=0
+        )
+
+        prediction = model.predict(customer_encoded)[0]
+        probability = model.predict_proba(customer_encoded)[0][1]
+
+        st.divider()
+        st.subheader("Prediction Result")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            if prediction == 1:
+                st.error("⚠️ Customer is likely to CHURN!")
+            else:
+                st.success("✅ Customer is likely to STAY!")
+
+        with col2:
+            st.metric("Predicted Churn Probability", f"{probability:.2%}")
+
+        st.progress(float(probability))
+
+        if probability >= 0.5:
+            st.warning(
+                "This customer is classified as likely to churn. "
+                "Consider reviewing their service experience."
+            )
+        else:
+            st.info(
+                "This customer is classified as likely to stay. "
+                "Continue monitoring customer satisfaction."
+            )
+
+# =====================================================
+# PAGE 3: CUSTOMER INSIGHTS
+# =====================================================
+elif page == "Customer Insights":
+
+    st.title("📈 Customer Insights")
+    st.write("Explore customer behaviour and identify churn patterns.")
+
+    # Churn rate by contract
+    contract_insights = (
+        df.groupby("Contract")["Churn"]
+        .apply(lambda x: (x == "Yes").mean() * 100)
+        .reset_index(name="Churn Rate")
     )
-    backup = st.selectbox(
-        "Online Backup", ["Yes", "No", "No internet service"]
-    )
-    protection = st.selectbox(
-        "Device Protection", ["Yes", "No", "No internet service"]
-    )
-    support = st.selectbox(
-        "Tech Support", ["Yes", "No", "No internet service"]
-    )
-    tv = st.selectbox(
-        "Streaming TV", ["Yes", "No", "No internet service"]
-    )
-    movies = st.selectbox(
-        "Streaming Movies", ["Yes", "No", "No internet service"]
-    )
 
-    contract = st.selectbox(
-        "Contract", ["Month-to-month", "One year", "Two year"]
+    st.subheader("Churn Rate by Contract")
+
+    fig = px.bar(
+        contract_insights,
+        x="Contract",
+        y="Churn Rate",
+        text_auto=".1f",
+        title="Percentage of Customers Leaving by Contract"
     )
+    st.plotly_chart(fig, use_container_width=True)
 
-    paperless = st.selectbox("Paperless Billing", ["Yes", "No"])
+    # Churn rate by tenure group
+    df_insights = df.copy()
 
-    payment = st.selectbox(
-        "Payment Method",
-        [
-            "Electronic check",
-            "Mailed check",
-            "Bank transfer (automatic)",
-            "Credit card (automatic)"
-        ]
+    df_insights["Tenure Group"] = pd.cut(
+        df_insights["tenure"],
+        bins=[-1, 12, 24, 48, 72],
+        labels=["0-12 Months", "13-24 Months", "25-48 Months", "49-72 Months"]
     )
 
-    monthly = st.number_input(
-        "Monthly Charges", min_value=0.0, value=70.0
-    )
-    total = st.number_input(
-        "Total Charges", min_value=0.0, value=840.0
-    )
-
-    submitted = st.form_submit_button("Predict Churn")
-
-if submitted:
-
-    customer = pd.DataFrame([{
-        "gender": gender,
-        "SeniorCitizen": senior,
-        "Partner": partner,
-        "Dependents": dependents,
-        "tenure": tenure,
-        "PhoneService": phone,
-        "MultipleLines": multiple,
-        "InternetService": internet,
-        "OnlineSecurity": security,
-        "OnlineBackup": backup,
-        "DeviceProtection": protection,
-        "TechSupport": support,
-        "StreamingTV": tv,
-        "StreamingMovies": movies,
-        "Contract": contract,
-        "PaperlessBilling": paperless,
-        "PaymentMethod": payment,
-        "MonthlyCharges": monthly,
-        "TotalCharges": total
-    }])
-
-    customer_encoded = pd.get_dummies(
-        customer, drop_first=True, dtype=int
+    tenure_insights = (
+        df_insights.groupby("Tenure Group", observed=False)["Churn"]
+        .apply(lambda x: (x == "Yes").mean() * 100)
+        .reset_index(name="Churn Rate")
     )
 
-    customer_encoded = customer_encoded.reindex(
-        columns=feature_columns, fill_value=0
+    st.subheader("Churn Rate by Customer Tenure")
+
+    fig2 = px.bar(
+        tenure_insights,
+        x="Tenure Group",
+        y="Churn Rate",
+        text_auto=".1f",
+        title="How Customer Tenure Relates to Churn"
     )
+    st.plotly_chart(fig2, use_container_width=True)
 
-    prediction = model.predict(customer_encoded)[0]
-    probability = model.predict_proba(customer_encoded)[0][1]
+    # Monthly charges insights
+    st.subheader("Monthly Charges by Churn Status")
 
-    st.subheader("Prediction Result")
+    fig3 = px.histogram(
+        df,
+        x="MonthlyCharges",
+        color="Churn",
+        barmode="overlay",
+        opacity=0.65,
+        title="Monthly Charges Distribution"
+    )
+    st.plotly_chart(fig3, use_container_width=True)
 
-    if prediction == 1:
-        st.error("Customer is likely to CHURN!")
-    else:
-        st.success("Customer is likely to STAY!")
+    st.subheader("Business Findings")
 
-    st.write(f"Predicted churn probability: {probability:.2%}")
+    st.markdown("""
+    - Month-to-month contract customers show a higher churn tendency.
+    - Customers with shorter tenure are an important group to monitor.
+    - Monthly charges can be explored as a factor associated with churn.
+    - Businesses can use these insights to design customer retention strategies.
+    """)
+
+st.divider()
+st.caption("Customer Churn Analytics & Prediction | Built with Python, Scikit-learn and Streamlit")
